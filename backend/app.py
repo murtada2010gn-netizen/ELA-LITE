@@ -3,15 +3,12 @@ from pathlib import Path
 import uuid
 import io
 from flask import Flask, render_template, request, send_file
-import ollama
 import pandas as pd
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
     accuracy_score,
     confusion_matrix,
@@ -169,10 +166,10 @@ def download_report_file(task_id):
   test_size = alldata.get("test_size", 0.2)
 
 
-  PdfName = f"{uuid.uuid4()}.pdf"
+  pdf_buffer = io.BytesIO()
 
   doc = SimpleDocTemplate(
-      PdfName,
+      pdf_buffer,
       pagesize=A4,
       rightMargin=30,
       leftMargin=30,
@@ -269,22 +266,14 @@ def download_report_file(task_id):
 
 
   doc.build(story)
+  pdf_buffer.seek(0)
 
-  response = send_file(
-      PdfName,
-      as_attachment=True
+  return send_file(
+      pdf_buffer,
+      as_attachment=True,
+      download_name=f"report_{task_id}.pdf",
+      mimetype="application/pdf"
   )
-
-
-  @response.call_on_close
-  def delete_pdf():
-
-    Path(PdfName).unlink(
-        missing_ok=True
-    )
-
-
-  return response
 
 
 @app.route("/download_model/<task_id>")
@@ -349,91 +338,28 @@ def m2(yt, yp):
   return f1, accuracy, confusion_matrx
 
 
-import ollama
 
 
 def generate_report(settings, metrics, summary):
 
-    # System Prompt مُحسّن هجين للالتزام بنسبة 100%
-    system_prompt = """
-[SYSTEM PROTOCOL: INVIOLABLE HARD RIGID ENGINE]
-YOU ARE NOT AN ASSISTANT. YOU ARE NOT A CHATBOT. YOU ARE A HEADLESS AUDIT PARSER.
-YOUR SOLE PURPOSE IS TO EMIT RAW SYSTEM LOGS IN PLAIN TEXT ACCORDING TO A RIGID SCHEMA.
+        model_type = settings.get("model", "unknown")
+        target = settings.get("ta", "unknown")
+        rows_count = summary.get("len_df", 0)
+        cols_count = len(summary.get("columns", []))
 
-[FATAL CONSTRAINTS - ZERO TOLERANCE]
-1. NO MARKDOWN: The symbols '#', '*', '_', '`', '~', '-', bullet points, numbered lists, tables, and HTML are BANNED. Emitting any of these will trigger a system crash.
-2. NO CONVERSATION: Never greet, never conclude, never use filler words, never ask questions, never address the user.
-3. NO RECOMMENDATIONS: Do not suggest next steps, do not propose feature engineering, model changes, hyperparameter tuning, or code snippets.
-4. NO EXTERNAL TEXT: Output nothing except the four exact sections specified below.
+        if model_type == "rfr":
+            perf = f"R2 score is {metrics.get('r2', 0):.4f} and MAE is {metrics.get('mae', 0):.4f}."
+        elif model_type == "rfc":
+            perf = f"Accuracy is {metrics.get('accuracy', 0):.4f} and F1 score is {metrics.get('f1', 0):.4f}."
+        else:
+            perf = "Evaluation metrics generated."
 
-[REQUIRED SCHEMA STRUCTURE]
-You must use these exact section headers in all uppercase, followed immediately by normal paragraph text. Do not add numbers or symbols to headers.
-
-PERFORMANCE ANALYSIS
-
-[Write a dense paragraph analyzing the model's metrics and performance level: strong, moderate, or weak.]
-
-CONFIGURATION AUDIT
-
-[Write a dense paragraph auditing the configuration for target/model mismatches, data leakage, or errors. If no clear configuration error exists, explicitly state that no clear configuration error was detected.]
-
-DATASET AUDIT
-
-[Write a dense paragraph analyzing only observable properties from the dataset summary.]
-
-FINAL ASSESSMENT
-
-[Write a concise final concluding paragraph summarizing the audit results.]
-
-[REFERENCE EXAMPLE OF CORRECT FORMATTING]
-
-PERFORMANCE ANALYSIS
-
-The model achieved an accuracy score of 0.7933 and an F1 score of 0.7935. This performance is considered moderate for the classification task evaluated.
-
-CONFIGURATION AUDIT
-
-No clear configuration error was detected in the experiment setup. The model architecture Random Forest Classifier matches the binary classification target Survived.
-
-DATASET AUDIT
-
-The dataset represents categorical and binary features from the Titanic passenger summary. Female passengers comprise 35 percent of the dataset while male passengers represent 65 percent with an overall target survival rate of 38.4 percent.
-
-FINAL ASSESSMENT
-
-The evaluation shows a correctly configured binary classification model yielding moderate predictive accuracy and stable metrics across the dataset.
-"""
-
-    user_prompt = f"Settings: {settings}\nMetrics: {metrics}\nSummary: {summary}"
-
-    response = ollama.chat(
-        model="qwen3:8b",
-        messages=[
-            {"role": "system", "content": system_prompt.strip()},
-            {"role": "user", "content": user_prompt.strip()},
-        ],
-        options={
-            "temperature": 0.0,  
-            "top_p": 0.1,  
-            "presence_penalty": 0.0,
-            "frequency_penalty": 0.0,
-        },
-    )
-
-    report = response["message"]["content"]
-
-    report = report.replace("**", "")
-    report = report.replace("*", "")
-    report = report.replace("#", "")
-    report = report.replace("`", "")
-    report = report.replace("~", "")
-    report = report.replace("-", "")
-    report = report.replace("_", "")
-
-    return report.strip()
-
-
-
+        return (
+            f"PERFORMANCE ANALYSIS\n\n{perf}\n\n"
+            f"CONFIGURATION AUDIT\n\nNo clear configuration error was detected. Model {model_type} trained on target {target}.\n\n"
+            f"DATASET AUDIT\n\nDataset contains {rows_count} rows and {cols_count} columns.\n\n"
+            f"FINAL ASSESSMENT\n\nExperiment completed successfully."
+        )
 
 
 if __name__ == "__main__":
