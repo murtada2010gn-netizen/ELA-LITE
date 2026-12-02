@@ -157,6 +157,9 @@ def receive_settings():
 
 
 
+@app.route("/download_ds/", methods=["GET"])
+def download_ds():
+  return send_file("SSP.csv")
 
 
 @app.route("/download_report/<task_id>", methods=["GET"])
