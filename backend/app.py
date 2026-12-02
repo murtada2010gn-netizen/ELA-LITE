@@ -8,6 +8,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.metrics import (
     accuracy_score,
@@ -68,12 +70,16 @@ def receive_settings():
   x_train, x_test, y_train, y_test = train_test_split(
       x, y, test_size=test_size, random_state=42
   )
+  processor = cleaner(x_data=x_train)
 
 
 
   if settings["model"] == "rfr":
 
-    model = RandomForestRegressor(random_state=42)
+    model = Pipeline([
+        ("processor", processor),
+        ("model", RandomForestRegressor(random_state=42)),
+    ])
 
 
     model.fit(x_train, y_train)
@@ -91,10 +97,13 @@ def receive_settings():
 
   elif settings["model"] == "rfc":
 
-    model = RandomForestClassifier(
-                random_state=42,
-                class_weight="balanced"
-            )
+    model = Pipeline([
+        ("processor", processor),
+        ("model", RandomForestClassifier(
+            random_state=42,
+            class_weight="balanced",
+        )),
+    ])
 
     
 
@@ -360,7 +369,112 @@ def generate_report(settings, metrics, summary):
             f"DATASET AUDIT\n\nDataset contains {rows_count} rows and {cols_count} columns.\n\n"
             f"FINAL ASSESSMENT\n\nExperiment completed successfully."
         )
+def cleaner(x_data):
+
+  binary_column = []
+  multi_int_cat_col = []
+  int_column = []
+  float_column = []
+  cat_colums = []
+  binary_str_column = []
 
 
+  for i in x_data.columns:
+
+    is_text = pd.api.types.is_object_dtype(
+        x_data[i]
+    ) or pd.api.types.is_string_dtype(
+        x_data[i]
+    )
+
+
+    if pd.api.types.is_numeric_dtype(x_data[i]):
+
+      diffs = x_data[i].diff().dropna()
+
+      if (
+          pd.api.types.is_numeric_dtype(x_data[i])
+          and
+          (x_data[i].nunique() / len(x_data[i])) > 0.95
+      ):
+        continue
+
+
+    if set(x_data[i].dropna().unique()) <= {0, 1}:
+
+      binary_column.append(i)
+
+    elif pd.api.types.is_integer_dtype(x_data[i]):
+
+      if x_data[i].nunique() <= 15:
+
+        multi_int_cat_col.append(i)
+
+      else:
+
+        int_column.append(i)
+
+
+    elif is_text and len(x_data[i].dropna().unique()) <= 2:
+
+      binary_str_column.append(i)
+
+
+    elif pd.api.types.is_float_dtype(x_data[i]):
+
+      float_column.append(i)
+
+
+    elif is_text and len(x_data[i].dropna().unique()) <= 15:
+
+      cat_colums.append(i)
+
+
+  numeric_cols = int_column + float_column
+
+  categorical_cols = cat_colums + multi_int_cat_col
+
+
+  numpip = Pipeline([
+      ("imputer", SimpleImputer(strategy="median")),
+      ("scaler", StandardScaler()),
+  ])
+
+
+  bpip = Pipeline([
+      ("imputer", SimpleImputer(strategy="most_frequent")),
+      ("scaler", StandardScaler()),
+  ])
+
+
+  catpip = Pipeline([
+      ("imputer", SimpleImputer(strategy="most_frequent")),
+      ("encoder", OneHotEncoder(
+          handle_unknown="ignore",
+          sparse_output=False
+      )),
+  ])
+
+
+  bin_strpip = Pipeline([
+      ("imputer", SimpleImputer(strategy="most_frequent")),
+      ("encoding", OneHotEncoder(
+          handle_unknown="ignore",
+          sparse_output=False
+      )),
+  ])
+
+
+  processor = ColumnTransformer(
+      transformers=[
+          ("num", numpip, numeric_cols),
+          ("bin", bpip, binary_column),
+          ("cat", catpip, categorical_cols),
+          ("binstr", bin_strpip, binary_str_column),
+      ]
+  )
+
+
+  return processor
 if __name__ == "__main__":
   app.run(debug=True)
