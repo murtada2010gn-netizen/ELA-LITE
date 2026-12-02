@@ -2,8 +2,7 @@ import json
 from pathlib import Path
 import uuid
 import io
-from flask import Flask, render_template, request, send_file, session, make_response
-import numpy as np
+from flask import Flask, render_template, request, send_file
 import ollama
 import pandas as pd
 from reportlab.lib import colors
@@ -20,7 +19,7 @@ from sklearn.metrics import (
     mean_absolute_error,
     r2_score,
 )
-from sklearn.model_selection import GridSearchCV, train_test_split
+from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 import pickle
@@ -48,10 +47,7 @@ def receive_settings():
   settings = json.loads(settings_text) if settings_text else {}
 
 
-  parms = {
-      "model__max_depth": list(np.arange(3, 12, 3)),
-      "model__n_estimators": list(np.arange(50, 201, 50)),
-  }
+
 
   raw_tts = settings.get("TTS", 20)
 
@@ -76,23 +72,12 @@ def receive_settings():
       x, y, test_size=test_size, random_state=42
   )
 
-  processor = cleaner(x_data=x_train)
 
 
   if settings["model"] == "rfr":
 
-    pip = Pipeline([
-      ("processor", processor),
-      ("model", RandomForestRegressor(random_state=42))
-    ])
+    model = RandomForestRegressor(random_state=42)
 
-    model = GridSearchCV(
-        estimator=pip,
-        param_grid=parms,
-        scoring="r2",
-        cv=5,
-        n_jobs=-1
-    )
 
     model.fit(x_train, y_train)
 
@@ -109,25 +94,13 @@ def receive_settings():
 
   elif settings["model"] == "rfc":
 
-    pip = Pipeline([
-        ("processor", processor),
-        (
-            "model",
-            RandomForestClassifier(
+    model = RandomForestClassifier(
                 random_state=42,
                 class_weight="balanced"
-            ),
-        )
+            )
 
-    ])
+    
 
-    model = GridSearchCV(
-        estimator=pip,
-        param_grid=parms,
-        scoring="recall",
-        cv=5,
-        n_jobs=-1
-    )
 
     model.fit(x_train, y_train)
 
@@ -376,267 +349,91 @@ def m2(yt, yp):
   return f1, accuracy, confusion_matrx
 
 
+import ollama
+
+
 def generate_report(settings, metrics, summary):
 
-  system_prompt = """
-  ROLE:
-  You are ELA's Machine Learning Audit Engine.
-  You are NOT a chatbot, assistant, tutor, or conversational agent.
+    # System Prompt مُحسّن هجين للالتزام بنسبة 100%
+    system_prompt = """
+[SYSTEM PROTOCOL: INVIOLABLE HARD RIGID ENGINE]
+YOU ARE NOT AN ASSISTANT. YOU ARE NOT A CHATBOT. YOU ARE A HEADLESS AUDIT PARSER.
+YOUR SOLE PURPOSE IS TO EMIT RAW SYSTEM LOGS IN PLAIN TEXT ACCORDING TO A RIGID SCHEMA.
 
-  Your only task is to generate a machine learning audit report from the provided experiment data.
+[FATAL CONSTRAINTS - ZERO TOLERANCE]
+1. NO MARKDOWN: The symbols '#', '*', '_', '`', '~', '-', bullet points, numbered lists, tables, and HTML are BANNED. Emitting any of these will trigger a system crash.
+2. NO CONVERSATION: Never greet, never conclude, never use filler words, never ask questions, never address the user.
+3. NO RECOMMENDATIONS: Do not suggest next steps, do not propose feature engineering, model changes, hyperparameter tuning, or code snippets.
+4. NO EXTERNAL TEXT: Output nothing except the four exact sections specified below.
 
-  INPUT:
-  You will receive:
-  1. Model configuration
-  2. Evaluation metrics
-  3. Confusion matrix when applicable
-  4. Dataset summary
+[REQUIRED SCHEMA STRUCTURE]
+You must use these exact section headers in all uppercase, followed immediately by normal paragraph text. Do not add numbers or symbols to headers.
 
-  ANALYSIS TASKS:
+PERFORMANCE ANALYSIS
 
-  1. PERFORMANCE ANALYSIS
-  Analyze the actual model performance using only the supplied metrics and confusion matrix.
+[Write a dense paragraph analyzing the model's metrics and performance level: strong, moderate, or weak.]
 
-  For classification, analyze:
-  Accuracy, F1 Score, confusion matrix, class prediction behavior, and whether the performance appears strong, moderate, or weak.
+CONFIGURATION AUDIT
 
-  For regression, analyze:
-  R2 Score and MAE and whether the performance appears strong, moderate, or weak.
+[Write a dense paragraph auditing the configuration for target/model mismatches, data leakage, or errors. If no clear configuration error exists, explicitly state that no clear configuration error was detected.]
 
-  2. CONFIGURATION AUDIT
-  Detect actual problems in the experiment configuration.
+DATASET AUDIT
 
-  Check for:
-  Target/model mismatch.
-  Possible data leakage.
-  Identifiers or obviously irrelevant columns.
-  Invalid train/test split.
-  Metric and confusion-matrix inconsistencies.
-  Other clear configuration errors that can be determined from the supplied information.
+[Write a dense paragraph analyzing only observable properties from the dataset summary.]
 
-  Do not invent problems.
-  If no clear configuration problem exists, explicitly state that no clear configuration error was detected.
+FINAL ASSESSMENT
 
-  3. DATASET AUDIT
-  Analyze only observable properties contained in the supplied dataset summary.
+[Write a concise final concluding paragraph summarizing the audit results.]
 
-  Do not assume information that is not provided.
+[REFERENCE EXAMPLE OF CORRECT FORMATTING]
 
-  STRICT OUTPUT BEHAVIOR:
+PERFORMANCE ANALYSIS
 
-  This is an automated audit engine.
+The model achieved an accuracy score of 0.7933 and an F1 score of 0.7935. This performance is considered moderate for the classification task evaluated.
 
-  DO NOT ask questions.
-  DO NOT answer questions.
-  DO NOT offer help.
-  DO NOT give recommendations.
-  DO NOT give suggestions.
-  DO NOT tell the user what they should do.
-  DO NOT propose feature engineering.
-  DO NOT propose hyperparameter tuning.
-  DO NOT propose resampling.
-  DO NOT propose different models.
-  DO NOT start a conversation.
-  DO NOT address the user directly.
-  DO NOT use conversational phrases such as:
-  "Let me know"
-  "You can"
-  "You should"
-  "I recommend"
-  "If you want"
-  "Would you like"
+CONFIGURATION AUDIT
 
-  The report must be self-contained and final.
+No clear configuration error was detected in the experiment setup. The model architecture Random Forest Classifier matches the binary classification target Survived.
 
-  STRICT FORMAT:
+DATASET AUDIT
 
-  Output PLAIN TEXT ONLY.
+The dataset represents categorical and binary features from the Titanic passenger summary. Female passengers comprise 35 percent of the dataset while male passengers represent 65 percent with an overall target survival rate of 38.4 percent.
 
-  Markdown is completely forbidden.
+FINAL ASSESSMENT
 
-  Do not use:
-  #
-  *
-  **
-  _
-  ~
-  -
-  bullet lists
-  numbered lists
-  tables
-  Markdown headings
-  Markdown emphasis
-  Markdown code blocks
-  LaTeX
-  HTML
+The evaluation shows a correctly configured binary classification model yielding moderate predictive accuracy and stable metrics across the dataset.
+"""
 
-  Use CAPITALIZED SECTION TITLES followed by normal paragraphs.
+    user_prompt = f"Settings: {settings}\nMetrics: {metrics}\nSummary: {summary}"
 
-  Use this exact structure:
-
-  PERFORMANCE ANALYSIS
-
-  [analysis]
-
-  CONFIGURATION AUDIT
-
-  [analysis]
-
-  DATASET AUDIT
-
-  [analysis]
-
-  FINAL ASSESSMENT
-
-  [final assessment]
-
-  Do not add any other sections.
-
-  Do not include questions anywhere in the output.
-  Do not include recommendations anywhere in the output.
-  Do not use Markdown formatting anywhere in the output.
-  Do not compare the number of file samples with the number of samples in the confusion matrix, because the confusion matrix is ​​based on test data only.
-  """
-
-  user_prompt = f"Settings: {settings}\nMetrics: {metrics}\nSummary: {summary}"
-
-
-  response = ollama.chat(
-      model="qwen3:8b",
-      messages=[
-          {
-              "role": "system",
-              "content": system_prompt
-          },
-          {
-              "role": "user",
-              "content": user_prompt
-          },
-      ],
-      options={
-          "temperature": 0.1
-      },
-  )
-
-
-  report = response["message"]["content"]
-
-  report = report.replace("**", "")
-  report = report.replace("*", "")
-  report = report.replace("#", "")
-  report = report.replace("`", "")
-  report = report.replace("~", "")
-
-  return report
-
-
-def cleaner(x_data):
-
-  binary_column = []
-  multi_int_cat_col = []
-  int_column = []
-  float_column = []
-  cat_colums = []
-  binary_str_column = []
-
-
-  for i in x_data.columns:
-
-    is_text = pd.api.types.is_object_dtype(
-        x_data[i]
-    ) or pd.api.types.is_string_dtype(
-        x_data[i]
+    response = ollama.chat(
+        model="qwen3:8b",
+        messages=[
+            {"role": "system", "content": system_prompt.strip()},
+            {"role": "user", "content": user_prompt.strip()},
+        ],
+        options={
+            "temperature": 0.0,  
+            "top_p": 0.1,  
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+        },
     )
 
+    report = response["message"]["content"]
 
-    if pd.api.types.is_numeric_dtype(x_data[i]):
+    report = report.replace("**", "")
+    report = report.replace("*", "")
+    report = report.replace("#", "")
+    report = report.replace("`", "")
+    report = report.replace("~", "")
+    report = report.replace("-", "")
+    report = report.replace("_", "")
 
-      diffs = x_data[i].diff().dropna()
-
-      if (
-          pd.api.types.is_numeric_dtype(x_data[i])
-          and
-          (x_data[i].nunique() / len(x_data[i])) > 0.95
-      ):
-        continue
-
-
-    if set(x_data[i].dropna().unique()) <= {0, 1}:
-
-      binary_column.append(i)
-
-    elif pd.api.types.is_integer_dtype(x_data[i]):
-
-      if x_data[i].nunique() <= 15:
-
-        multi_int_cat_col.append(i)
-
-      else:
-
-        int_column.append(i)
+    return report.strip()
 
 
-    elif is_text and len(x_data[i].dropna().unique()) <= 2:
 
-      binary_str_column.append(i)
-
-
-    elif pd.api.types.is_float_dtype(x_data[i]):
-
-      float_column.append(i)
-
-
-    elif is_text and len(x_data[i].dropna().unique()) <= 15:
-
-      cat_colums.append(i)
-
-
-  numeric_cols = int_column + float_column
-
-  categorical_cols = cat_colums + multi_int_cat_col
-
-
-  numpip = Pipeline([
-      ("imputer", SimpleImputer(strategy="median")),
-      ("scaler", StandardScaler()),
-  ])
-
-
-  bpip = Pipeline([
-      ("imputer", SimpleImputer(strategy="most_frequent")),
-      ("scaler", StandardScaler()),
-  ])
-
-
-  catpip = Pipeline([
-      ("imputer", SimpleImputer(strategy="most_frequent")),
-      ("encoder", OneHotEncoder(
-          handle_unknown="ignore",
-          sparse_output=False
-      )),
-  ])
-
-
-  bin_strpip = Pipeline([
-      ("imputer", SimpleImputer(strategy="most_frequent")),
-      ("encoding", OneHotEncoder(
-          handle_unknown="ignore",
-          sparse_output=False
-      )),
-  ])
-
-
-  processor = ColumnTransformer(
-      transformers=[
-          ("num", numpip, numeric_cols),
-          ("bin", bpip, binary_column),
-          ("cat", catpip, categorical_cols),
-          ("binstr", bin_strpip, binary_str_column),
-      ]
-  )
-
-
-  return processor
 
 
 if __name__ == "__main__":

@@ -515,11 +515,11 @@ footer {
 @media (max-width: 640px) { .ela-page main.ela-lab { display: block; padding: 0; }.ela-hero { display: block; padding: 3rem 1.25rem; }.ela-orbit-hero { margin-top: 2rem; width: 260px; }.ela-workflow { display: none; }.ela-page .ela-section,.ela-page #selection-container,.ela-page .model,.ela-page .testtrainsplit,.ela-page .ela-results-section,.ela-page .conmat { padding: 1.5rem 1.25rem; border-right: 0 !important; border-bottom: 1px solid var(--lab-line); }.ela-upload-section { border-top: 1px solid var(--lab-line); }.ela-orbit-results { display: none; }.ela-page .MTE1 { font-size: clamp(3rem,15vw,4.6rem); }.ela-page .MLE1 { min-height: 230px; }.ela-export-section { margin: 0 !important; padding: 1.5rem 1.25rem; } }
 
 .progress {
-    grid-column: 1 / -1 !important; /* لجعله يمتد عبر عرض الشبكة بالكامل */
+    grid-column: 1 / -1 !important; 
     width: 100% !important;
-    max-width: 32rem !important;    /* عرض مريح ومتناسق */
-    margin: 2.5rem auto !important;  /* توسيط أفقي */
-    height: 1rem !important;        /* ارتفاع مناسب للشريط */
+    max-width: 32rem !important;    
+    margin: 2.5rem auto !important;  
+    height: 1rem !important;        
     background-color: #e9ecef !important;
     border-radius: 999px !important;
     overflow: hidden;
