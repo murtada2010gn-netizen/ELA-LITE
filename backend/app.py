@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 import uuid
-import sqlite3
 import io
 from flask import Flask, render_template, request, send_file, Response, session
 import pandas as pd
@@ -35,47 +34,17 @@ models = {}
 app.secret_key = "1903876473eeel222344pp"
 
 
-def init_db():
-  with sqlite3.connect(DB_PATH) as conn:
-    cur = conn.cursor()
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS attempts (
-            attempt_id TEXT,
-            task_id TEXT
-        )
-    """)
-    conn.commit()
 
-
-init_db()
 
 
 @app.route("/")
 def index():
-  if "attempt_id" not in session:
-    session["attempt_id"] = uuid.uuid4().hex
-  with sqlite3.connect(DB_PATH) as conn:
-    cur = conn.cursor()
-    cur.execute(
-        "INSERT INTO attempts (attempt_id, task_id) VALUES (?, ?)",
-        (session["attempt_id"], None),
-    )
-    conn.commit()
   return render_template("ELA.html")
 
 
 @app.route("/train", methods=["POST"])
 def receive_settings():
   task_id = uuid.uuid4().hex
-  attempt_id = session.get("attempt_id") or uuid.uuid4().hex
-  with sqlite3.connect(DB_PATH) as conn:
-    cur = conn.cursor()
-    cur.execute(
-        "INSERT INTO attempts (attempt_id, task_id) VALUES (?, ?)",
-        (attempt_id, task_id),
-    )
-    conn.commit()
-
   uploaded_file = request.files["file"]
 
   settings_text = request.form.get("settings")
