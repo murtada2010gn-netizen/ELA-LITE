@@ -1,8 +1,9 @@
 import json
 from pathlib import Path
 import uuid
+import sqlite3
 import io
-from flask import Flask, render_template, request, send_file
+from flask import Flask, render_template, request, send_file, Response, url_for
 import pandas as pd
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -30,16 +31,16 @@ app = Flask(
 models = {}
 app.secret_key = "1903876473eeel222344pp"
 
-
 @app.route("/")
 def index():
+  with sqlite3.connect("database.db") as conn:
+    cur = conn.cursor()
+    exc = cur.execute("INSERT INTO attempts (attempt_id) VALUES (?)",(None,))
   return render_template("ELA.html")
-
 
 @app.route("/train", methods=["POST"])
 def receive_settings():
   task_id = uuid.uuid4().hex
-
   uploaded_file = request.files["file"]
 
   settings_text = request.form.get("settings")
@@ -479,5 +480,16 @@ def cleaner(x_data):
 
 
   return processor
+@app.route("/robots.txt")
+def robots():
+    content = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /train\n"
+        "Disallow: /download_report/\n"
+        "Disallow: /download_model/\n"
+        f"Sitemap: {url_for('sitemap', _external=True)}\n"
+    )
+    return Response(content, mimetype="text/plain")
 if __name__ == "__main__":
   app.run(debug=True)
