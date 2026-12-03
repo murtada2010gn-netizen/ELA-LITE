@@ -36,7 +36,12 @@ app.secret_key = "1903876473eeel222344pp"
 
 
 
-
+@app.route("/sitemap.xml")
+def sitemap():
+  sitemap_path = BASE_DIR.parent / "frontend" / "sitemap.xml"
+  if not sitemap_path.exists():
+    return "sitemap.xml not found", 404
+  return Response(sitemap_path.read_text(encoding="utf-8"), mimetype="application/xml")
 @app.route("/")
 def index():
   return render_template("ELA.html")
